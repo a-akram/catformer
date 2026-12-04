@@ -1,3 +1,6 @@
+import json
+import os
+
 from cat_finder.evaluation import inference
 import torch
 
@@ -7,7 +10,7 @@ import numpy as np
 
 # from objcond.nn_training.modules import inference
 
-from cat_finder.training import gnn_model, datatools, utils
+from cat_finder.training import gnn_model, dataset, utils
 import pandas as pd
 import yaml
 from collections import Counter
@@ -33,20 +36,7 @@ class Evaluation:
         with open(self.cfg_path) as config_file:
             self.config = yaml.safe_load(config_file)
 
-        self.net = (
-            gnn_model.CDCNet(
-                input_dim=len(self.config["dataset"]["input_features"]),
-                k=self.config["model"]["k"],
-                nblocks=self.config["model"]["blocks"],
-                coord_dim=self.config["model"]["coord_dim"],
-                dim1=self.config["model"]["dim1"],
-                dim2=self.config["model"]["dim2"],
-                space_dimensions=self.config["model"]["space_dimensions"],
-                momentum=self.config["model"]["momentum"],
-            )
-            .float()
-            .to(device)
-        )
+        self.net = gnn_model.build_model(self.config).float().to(device)
         # load model
 
         loaded_model = utils.load_model(modelpath=self.outputdir + f"{self.model}.pt")
@@ -56,24 +46,30 @@ class Evaluation:
         # set model to evaluation
         self.net.eval()
 
-    def get_dataset(
-        self,
-        evt_type=None,
-        n_events=None,
-        input_dir=None,
-    ):
-
-        self.gd = datatools.CDCDataset(
-            features=self.config["dataset"]["input_features"],
-            n_events=(
-                n_events if n_events else self.config["dataset"]["samples_per_file"]
-            ),
-            evtname=evt_type if evt_type else self.config["dataset"]["evt_type"],
-            sampledir=(input_dir if input_dir else self.config["dataset"]["input_dir"]),
-            truth=self.config["dataset"]["truth"],
-            scaling=self.config["dataset"]["scaling"],
-            clipping=self.config["dataset"]["clipping"],
-        )
+    def get_dataset(self, n_events=None, data_dir=None):
+        """The test events of the prepared data the run was trained on, or of
+        ``data_dir`` (prepared with the same dataset settings) if given."""
+        default_dir = dataset.data_dir_of(self.config)
+        data_dir = data_dir or default_dir
+        test = dataset.CDCEvents(data_dir, "test", self.config["dataset"])
+        run_copy = os.path.join(self.outputdir, dataset.RUN_MANIFEST)
+        if data_dir == default_dir and os.path.exists(run_copy):
+            with open(run_copy) as handle:
+                if json.load(handle) != test.manifest:
+                    raise RuntimeError(
+                        f"'{data_dir}' was prepared again since this run was trained, so its "
+                        f"test events may overlap the training events. Evaluate with --dataset "
+                        f"on data prepared for evaluation, or retrain."
+                    )
+        if len(test) == 0:
+            raise ValueError(f"'{data_dir}' has no test events; set dataset.split to reserve some.")
+        self.source_files = test.source_files
+        # truth columns behind the predicted p(3) + vertex(3), for unscaling
+        self.unscale = [
+            (lambda v, c=column: test.unscale(c, v))
+            for column in self.config["dataset"]["truth"][2:8]
+        ]
+        self.gd = test[:n_events] if n_events else test
 
     def evaluate_minimal_dataset(
         self,
@@ -148,6 +144,14 @@ class Evaluation:
                                 self.prediction_targets
                             ):
                                 tmp_dict[predicted_feature] = obj[pfidx].numpy()
+                            # identify the event and report in CSV units
+                            file_idx = int(test_set.file_idx[i])
+                            tmp_dict["evt_id"] = int(test_set.evt_id[i])
+                            tmp_dict["source_file"] = self.source_files[file_idx]
+                            for name, unscale in zip(
+                                self.prediction_targets, self.unscale
+                            ):
+                                tmp_dict[name] = unscale(tmp_dict[name])
                             tmp_df = pd.DataFrame(tmp_dict, index=[0])
                             df = pd.concat([df, tmp_df], ignore_index=True)
         self.df = df

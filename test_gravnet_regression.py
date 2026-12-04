@@ -97,7 +97,7 @@ def make_fake_batch(n_events=3, hits_per_event=(40, 55, 30), input_dim=7):
     return torch.cat(xs, dim=0), torch.cat(batch_idx, dim=0)
 
 
-if __name__ == "__main__":
+def main():
     torch.manual_seed(0)
     kwargs = dict(input_dim=7, k=8, dim1=32, dim2=16, nblocks=2, coord_dim=2,
                   space_dimensions=4, momentum=0.6)
@@ -113,3 +113,7 @@ if __name__ == "__main__":
 
     assert torch.equal(out_orig, out_new), "Refactor changed GravNet's output!"
     print("PASS: refactored GravNetBackbone output is bit-identical to upstream CDCNet.")
+
+
+if __name__ == "__main__":
+    main()

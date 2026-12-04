@@ -1,13 +1,12 @@
 """
 Smoke test for the GravNet/HEPT backbone swap in CDCNet.
 
-Run from the repo root (after applying the patch) with:
-    pip install einops --break-system-packages   # if not already present
+Run from the repo root with:
     python test_backbones.py
 
 This uses synthetic data shaped like real CDC hits (7 input features, the
 first two being cdchit_middle_x / cdchit_middle_y) spread across a few
-"events" in one minibatch, exactly like a batch coming out of CDCDataset +
+"events" in one minibatch, exactly like a batch coming out of CDCEvents +
 PyG's DataLoader. It does NOT require basf2 or any real dataset — it only
 checks that both backbones (a) run forward without shape errors, (b) produce
 a preds tensor of the shape the OC loss expects, and (c) are differentiable.
@@ -63,7 +62,7 @@ def run_case(backbone, backbone_kwargs=None):
     print(f"backward() OK, total grad norm: {grad_norm:.4f}")
 
 
-if __name__ == "__main__":
+def main():
     run_case("gravnet")
     run_case(
         "hept",
@@ -89,3 +88,7 @@ if __name__ == "__main__":
         ),
     )
     print("\nAll smoke tests passed.")
+
+
+if __name__ == "__main__":
+    main()

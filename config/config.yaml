@@ -62,7 +62,7 @@ output:
   logging: './logging/'
 model:
   # "gravnet" (default, reproduces current behavior), "hept", or "eggnet"
-  backbone: gravnet
+  backbone: hept
   k: 54 
   blocks: 4 
   n_objects: 15
@@ -95,3 +95,4 @@ model:
     node_hidden: 64
     knn_train: 10
     embedding_norm: true
+    layer_norm: true    # required: without it the node features collapse to a constant

@@ -115,6 +115,7 @@ class HEPTBackbone(nn.Module):
     ):
         super().__init__()
         self.coords_dim = coords_dim
+        self.block_size = block_size
         self.net = Transformer(
             in_dim=input_dim,
             coords_dim=coords_dim,
@@ -130,6 +131,17 @@ class HEPTBackbone(nn.Module):
         )
 
     def forward(self, x, batch):
+        # The vendored padding fills each event up to a multiple of block_size
+        # with copies of hits it assumes belong to the same event. That only
+        # holds when the event has at least block_size hits; a smaller event
+        # is silently padded with hits from another event in the batch.
+        smallest = int(batch.bincount().min())
+        if smallest < self.block_size:
+            raise ValueError(
+                f"HEPT: an event in this batch has {smallest} hits, fewer than "
+                f"block_size={self.block_size}. Lower model.hept_kwargs.block_size "
+                f"or drop events that small."
+            )
         coords = x[:, : self.coords_dim]  # cdchit_middle_x, cdchit_middle_y
         return self.net(x, coords, batch)
 

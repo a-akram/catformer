@@ -40,10 +40,11 @@ class CDCNet(nn.Module):
         momentum=0.6,
     ):
         """
-        backbone (str):        "gravnet" (default, matches current behavior) or "hept"
-        backbone_kwargs (dict): extra kwargs forwarded to the HEPT backbone
-                                 (h_dim, n_layers, num_heads, block_size, n_hashes,
-                                 num_regions, num_w_per_dist, dropout). Ignored for gravnet.
+        backbone (str):        "gravnet" (default, matches current behavior),
+                                 "hept" or "eggnet"
+        backbone_kwargs (dict): extra kwargs forwarded to the HEPT or EggNet
+                                 backbone (see HEPTBackbone / EggNetCore for the
+                                 accepted names). Ignored for gravnet.
 
         All other args are unchanged from upstream CDCNet.
         """
@@ -100,3 +101,27 @@ class CDCNet(nn.Module):
 
         preds = torch.cat((p_beta, p_ccoords, p_p, p_vertex, p_charge), dim=1)
         return preds
+
+
+def build_model(config):
+    """Build CDCNet from a loaded config dict.
+
+    Used by both training and evaluation so the two cannot drift apart. The
+    backbone-specific arguments are read from ``model.<backbone>_kwargs``
+    (``hept_kwargs``, ``eggnet_kwargs``); a missing ``backbone`` key means
+    gravnet, so configs written before the backbone swap still load.
+    """
+    model_cfg = config["model"]
+    backbone = model_cfg.get("backbone", "gravnet")
+    return CDCNet(
+        input_dim=len(config["dataset"]["input_features"]),
+        backbone=backbone,
+        backbone_kwargs=model_cfg.get(f"{backbone}_kwargs"),
+        k=model_cfg["k"],
+        nblocks=model_cfg["blocks"],
+        coord_dim=model_cfg["coord_dim"],
+        space_dimensions=model_cfg["space_dimensions"],
+        dim1=model_cfg["dim1"],
+        dim2=model_cfg["dim2"],
+        momentum=model_cfg["momentum"],
+    )

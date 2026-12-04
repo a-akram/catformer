@@ -20,6 +20,12 @@ Changes from upstream EggNet, as required to be noted under Apache-2.0:
      comparison; reinstate it by copying more of upstream's ModuleList
      indexing logic if you need it.
 
+  6. `layer_norm` (default True) switches on make_mlp's layer normalisation
+     in every MLP. Without it the hit-to-hit variation of the node features
+     shrinks by roughly 10x per stage and reaches zero after the first
+     message-passing iteration, so every hit gets the same output and the
+     OC loss cannot separate tracks.
+
 The message-passing math itself (gat / message_passing) is unchanged from
 upstream — that's the actual EggNet architecture being benchmarked.
 """
@@ -67,6 +73,7 @@ class EggNetCore(nn.Module):
         hidden_activation="ReLU",
         knn_train=10,
         embedding_norm=False,
+        layer_norm=True,
         knn_backend=None,
     ):
         super().__init__()
@@ -82,12 +89,16 @@ class EggNetCore(nn.Module):
             [encoder_hidden] * (n_encoder_layers - 1) + [node_rep_dim],
             hidden_activation=hidden_activation,
             output_activation=hidden_activation,
+            layer_norm=layer_norm,
+            output_layer_norm=layer_norm,
         )
         self.node_network_0 = make_mlp(
             node_rep_dim,
             [node_0_hidden] * (n_node_0_layers - 1) + [node_rep_dim],
             hidden_activation=hidden_activation,
             output_activation=hidden_activation,
+            layer_norm=layer_norm,
+            output_layer_norm=layer_norm,
         )
 
         n_edge_nets = n_iters * n_gnns_per_iter
@@ -98,6 +109,8 @@ class EggNetCore(nn.Module):
                     [edge_hidden] * (n_edge_layers - 1) + [edge_rep_dim + 1],
                     hidden_activation=hidden_activation,
                     output_activation=hidden_activation,
+                    layer_norm=layer_norm,
+                    output_layer_norm=layer_norm,
                 )
                 for _ in range(n_iters)
                 for j in range(n_gnns_per_iter)
@@ -110,6 +123,8 @@ class EggNetCore(nn.Module):
                     [node_hidden] * (n_node_layers - 1) + [node_rep_dim],
                     hidden_activation=hidden_activation,
                     output_activation=hidden_activation,
+                    layer_norm=layer_norm,
+                    output_layer_norm=layer_norm,
                 )
                 for _ in range(n_iters * n_gnns_per_iter)
             ]

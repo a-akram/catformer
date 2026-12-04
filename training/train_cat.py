@@ -1,92 +1,59 @@
+"""Training stage: train CDCNet on prepared events and save the run.
+
+Reads dataset.data_dir (made by prepare_data.py) and writes to
+<output.output_dir>/<run>/: best_model.pt, epoch checkpoints, config.yaml and
+data_manifest.json (which prepared data the run used).
+
+    python3 training/train_cat.py --config config/config.yaml --run hept_v1
+"""
+import json
 import os
+
 import torch
-from cat_finder.training import gnn_model, datatools, utils
 import wandb
-from torch_geometric.loader import DataLoader
 import yaml
-from cat_finder.training.training_parser import training_parser
+
+from cat_finder.training import dataset, gnn_model, utils
 from cat_finder.training.training_functions import train
+from cat_finder.training.training_parser import training_parser
 
 
-if __name__ == "__main__":
-    ap = training_parser()
-    args = ap.parse_args()
+def parse_args(argv=None):
+    return training_parser().parse_args(argv)
 
+
+def main(args):
     config = utils.get_config(args)
     run = config["output"]["run_name"]
 
     outputdir = config["output"]["output_dir"] + f"/{run}/"
     os.makedirs(outputdir, exist_ok=True)
 
-    dataset_params = {
-        "features": config["dataset"]["input_features"],
-        "truth": config["dataset"]["truth"],
-        "scaling": config["dataset"]["scaling"],
-        "clipping": config["dataset"]["clipping"],
-    }
-
-    gd = datatools.CDCDataset(
-        n_events=config["dataset"]["samples_per_file"],
-        evtname=config["dataset"]["evt_type"],
-        sampledir=config["dataset"]["input_dir"],
-        torch_dir=config["dataset"]["input_dir"],
-        **dataset_params,
-    )
-    print(gd)
-
-    gd_val = datatools.CDCDataset(
-        n_events=config["dataset"]["val_samples_per_file"],
-        evtname=config["dataset"]["val_type"],
-        torch_dir=config["dataset"]["val_input_dir"],
-        sampledir=config["dataset"]["val_input_dir"],
-        **dataset_params,
-    )
-    print(gd_val)
+    # read the prepared events; the data stage (prepare_data.py) made them
+    data_dir = dataset.data_dir_of(config)
+    gd = dataset.CDCEvents(data_dir, "train", config["dataset"])
+    gd_val = dataset.CDCEvents(data_dir, "val", config["dataset"])
+    print(f"Training on {len(gd)} events, validating on {len(gd_val)} (from {data_dir})")
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     # set input dim to feature size
-    net = gnn_model.CDCNet(
-        input_dim=len(config["dataset"]["input_features"]),
-        backbone=config["model"].get("backbone", "gravnet"),
-        backbone_kwargs=config["model"].get("hept_kwargs", {}),
-        k=config["model"]["k"],
-        nblocks=config["model"]["blocks"],
-        coord_dim=config["model"]["coord_dim"],
-        space_dimensions=config["model"]["space_dimensions"],
-        dim1=config["model"]["dim1"],
-        dim2=config["model"]["dim2"],
-        momentum=config["model"]["momentum"],
-    ).float()
+    net = gnn_model.build_model(config).float()
     print(net)
 
     if config["train"]["pretrained"]:
-        loaded_model = torch.load(
-            config["train"]["pretrained_model"],
-            map_location=torch.device(device),
-        )
+        # load_model strips the "module." prefix DataParallel adds on save
+        loaded_model = utils.load_model(config["train"]["pretrained_model"])
         net.load_state_dict(loaded_model["model_state_dict"])
 
-    # get Dataloader for training and validation
-    train_data = DataLoader(
-        gd,
-        batch_size=config["train"]["batch_size"],
-        shuffle=True,
-        num_workers=config["train"]["num_workers"],
-        pin_memory=True,
-    )
+    train_data = dataset.make_loader(gd, config, "train", training=True)
+    val_data = dataset.make_loader(gd_val, config, "val", training=False)
 
-    val_data = DataLoader(
-        gd_val,
-        batch_size=config["val"]["batch_size"],
-        shuffle=True,
-        num_workers=config["val"]["num_workers"],
-        pin_memory=True,
-    )
-
-    # save model config in output
+    # save model config in output, and which prepared data the run used
     with open(outputdir + "/config.yaml", "w") as file:
         yaml.dump(config, file, default_flow_style=False)
+    with open(outputdir + "/" + dataset.RUN_MANIFEST, "w") as file:
+        json.dump(gd.manifest, file, indent=1)
 
     # set up wandb logging for the training
     wandb.init(project="CAT_Finder", config=config)
@@ -121,3 +88,7 @@ if __name__ == "__main__":
     torch.save(trained_net.state_dict(), outputdir + f"model_{final_epoch}_epoch.pt")
 
     print(f"Stopped training after {final_epoch} epochs")
+
+
+if __name__ == "__main__":
+    main(parse_args())

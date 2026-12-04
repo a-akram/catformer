@@ -1,4 +1,12 @@
-from argparse import ArgumentParser
+from argparse import ArgumentParser, ArgumentTypeError
+
+
+def str2bool(value):
+    if value.lower() in ("1", "true", "yes", "y"):
+        return True
+    if value.lower() in ("0", "false", "no", "n"):
+        return False
+    raise ArgumentTypeError(f"expected a boolean, got '{value}'")
 
 
 def training_parser():
@@ -15,7 +23,14 @@ def training_parser():
     ap.add_argument(
         "--early_stopping", default=None, type=int, help="if early stopping"
     )
-    ap.add_argument("--pretrained", default=None, type=str, help="use pretrained model")
+    ap.add_argument(
+        "--pretrained",
+        default=None,
+        nargs="?",
+        const=True,
+        type=str2bool,
+        help="start from --pretrained_model; bare flag or true/false",
+    )
     ap.add_argument("--pretrained_model", default=None, type=str, help="path to pretrained model")
     ap.add_argument(
         "--epochs", default=None, type=int, help="number of epochs to train on"
