@@ -6,10 +6,10 @@ def training_parser():
     ap.add_argument("--config", default="config.yaml", help="train config to load")
     ap.add_argument("--run", default=None, help="Run name for training")
     ap.add_argument(
-        "--input_dir",
+        "--data_dir",
         default=None,
         type=str,
-        help="directory where the input for training and validation samples are",
+        help="prepared data to train on (overrides dataset.data_dir)",
     )
     ap.add_argument("--batch", default=None, type=int, help="batch size")
     ap.add_argument(

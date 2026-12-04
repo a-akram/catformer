@@ -15,3 +15,4 @@ results/*
 venv/*
 hept_patch
 eggn_patch
+paper_dataset/prepared/

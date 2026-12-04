@@ -49,6 +49,11 @@ def load_model(modelpath):
     return saved_model
 
 
+def load_config(path):
+    with open(path) as handle:
+        return yaml.safe_load(handle)
+
+
 def get_config(args):
     """Load default configs followed by user configs and populate dataset tags.
     Args:
@@ -61,16 +66,13 @@ def get_config(args):
         dict: The loaded training configuration dictionary
     """
 
-    # Read config file
-    with open(args.config) as cfg_path:
-        config = yaml.safe_load(cfg_path)
+    config = load_config(args.config)
     print(config)
 
     # Overwrite training config if specified in command line
-    # input dir
-    if args.input_dir is not None:
-        config["dataset"]["input_dir"] = args.input_dir
-        config["dataset"]["val_input_dir"] = args.input_dir
+    # prepared data
+    if args.data_dir is not None:
+        config["dataset"]["data_dir"] = args.data_dir
     # run name
     if args.run is not None:
         config["output"]["run_name"] = args.run

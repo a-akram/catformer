@@ -1,8 +1,10 @@
 dataset:
-  input_dir: ./paper_dataset/
-  val_input_dir: ./paper_dataset/
-  torch_dir: ./paper_dataset/
-  seed: 4
+  # Read by training/prepare_data.py, which bakes everything in this section into
+  # the prepared events. After changing it, rerun prepare_data.py --overwrite;
+  # training and evaluation refuse data prepared with different settings.
+  input_dir: ./paper_dataset/          # hit CSVs (data source)
+  data_dir: ./paper_dataset/prepared/  # prepared events: manifest.json, train/, val/, test/
+  seed: 4                              # seed of the train/val/test split
   input_features: [
             'cdchit_middle_x',
             'cdchit_middle_y',
@@ -36,11 +38,12 @@ dataset:
                 'cdchit_mc_productionvertex_z',
                 'positive_charge',
             ]
-  samples_per_file: 10 
-  evt_type: train
-  val_type: val
-  val_samples_per_file: 10
   stereo: True
+  split: [0.8, 0.1, 0.1]              # train, val, test: fractions, or integer event counts
+  min_hits: 100                       # drop smaller events; for hept use at least hept_kwargs.block_size
+  max_events: null                    # cap on events used, for quick tests
+  events_per_file: 1000               # events per .pt chunk (1 = one file per event)
+  prepare_workers: 8                  # CSV files processed in parallel
 train:
   epochs: 1000 
   batch_size: 16 
@@ -49,6 +52,7 @@ train:
   early_stopping: True
   optimiser: 'Adam'
   pretrained: False
+  max_hits_per_batch: null            # if set: fill batches up to this many hits, ignoring batch_size
 val:
   batch_size: 16
   num_workers: 4
