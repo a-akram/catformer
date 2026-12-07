@@ -1,0 +1,72 @@
+# Settings for generation/generate_data.py: particle gun + basf2 simulation -> CDC hit CSVs.
+# One job writes one CSV with events_per_job events; the job number is the random seed,
+# so rerunning a job reproduces its file exactly.
+#
+# Generation follows the CAT Finder paper (arXiv:2411.13596, Sec. 4 and Table 1):
+# muons with random charge, momenta/angles/radii drawn uniformly. Where the paper is
+# silent (theta uniform in degrees rather than cos theta; the sample mix), the choice
+# here is an assumption, marked as such.
+
+output_dir: ./dataset/input_data/
+output_name: cdchits_job{job:06d}.csv   # {job} = job number
+events_per_job: 10000
+seed_offset: 0                          # seed = seed_offset + job; change it for an independent production
+
+# basf2 conditions: experiment/run of the simulated events (0/0 = run-independent nominal MC)
+experiment: 0
+run: 0
+
+simulation:
+  # Detectors to digitise. Geometry and material are always the full detector (as in the
+  # paper); this only skips the other detectors' hits. [CDC]: ~13 events/s, null (all): ~10.
+  components: [CDC]
+  # Beam background, used only with generate_data.py --background (the files exist on
+  # KEKCC, not locally). A glob; environment variables are expanded. The default is the
+  # directory basf2's background.get_background_files() reads; put an explicit path here
+  # if it is not set. The example data has ~340 background hits per event, matching the
+  # paper's "low simulated background" (~370).
+  background_files: ${BELLE2_BACKGROUND_DIR}/*.root
+  background_overlay: false   # false = mix simulated BG (BeamBkgMixer); true = overlay recorded BG
+
+truth:
+  min_signal_hits: 7    # paper: a particle is signal with >= 7 matched hits (and primary, charged)
+
+gun:
+  particles: [13]       # PDG codes (absolute); the charge is drawn with equal probability
+  # Each event draws one sample by weight; a sample lists components. Component kinds:
+  #   prompt     from the origin; pt uniform
+  #   displaced  vertex at r3d along the momentum direction; p uniform; angle > 0 rotates
+  #              the momentum away from that direction ("angled displaced")
+  #   vertex     pairs of opposite charge from one vertex at r3d; opening angle uniform;
+  #              n counts pairs (n: [1, 3] gives 2, 4 or 6 particles, as in the paper)
+  # Counts: n: [min, max] uniform integer, or n_poisson: mean. Angles in degrees, r3d in cm.
+  # Sample weights are an assumption (paper Table 1 lists categories, not this mix).
+  samples:
+    - name: prompt
+      weight: 0.2
+      components:
+        - {kind: prompt, n: [1, 6], pt: [0.05, 6.0], theta: [17.0, 150.0]}
+        - {kind: prompt, n_poisson: 1.0, pt: [0.05, 0.4], theta: [17.0, 150.0]}
+    - name: displaced
+      weight: 0.2
+      components:
+        - {kind: displaced, n: [1, 6], p: [0.05, 6.0], theta: [17.0, 150.0], r3d: [0.0, 100.0]}
+        - {kind: displaced, n_poisson: 1.0, p: [0.05, 0.4], theta: [17.0, 150.0], r3d: [0.0, 100.0]}
+    - name: displaced_angled
+      weight: 0.2
+      components:
+        - {kind: displaced, n: [1, 6], p: [0.05, 6.0], theta: [17.0, 150.0], r3d: [0.0, 100.0], angle: [0.0, 30.0]}
+    - name: vertex_large
+      weight: 0.15
+      components:
+        - {kind: vertex, n: [1, 3], p: [0.05, 6.0], theta: [17.0, 150.0], r3d: [0.0, 100.0], opening: [0.0, 90.0]}
+    - name: vertex_small
+      weight: 0.15
+      components:
+        - {kind: vertex, n: [1, 3], p: [0.05, 6.0], theta: [17.0, 150.0], r3d: [0.0, 100.0], opening: [0.0, 25.0]}
+    # prompt tracks and vertex pairs in one event, like paper_dataset/cdchits.csv
+    - name: mixed
+      weight: 0.1
+      components:
+        - {kind: prompt, n: [0, 5], pt: [0.05, 6.0], theta: [17.0, 150.0]}
+        - {kind: vertex, n: [0, 4], p: [0.05, 6.0], theta: [17.0, 150.0], r3d: [0.0, 100.0], opening: [0.0, 90.0]}

@@ -148,7 +148,17 @@ def test_guards(tmp):
     expect_error(FileExistsError, "--overwrite", ds.prepare, cfg, log=lambda *_: None)
     quiet(ds.prepare, {**cfg, "seed": 5}, overwrite=True, log=lambda *_: None)
     assert len(events({**cfg, "seed": 5}, "train")) == 9
-    print("guards: settings mismatch, missing data and silent overwrite are refused")
+
+    # the dataset/ layout: CSVs in data_dir/input_data/, outputs next to them
+    root = os.path.join(tmp, "guard_layout")
+    inputs = os.path.join(root, "input_data")
+    os.makedirs(inputs)
+    shutil.copy(CSV, inputs)
+    layout = {**cfg, "input_dir": inputs, "data_dir": root}
+    quiet(ds.prepare, layout, log=lambda *_: None)
+    quiet(ds.prepare, layout, overwrite=True, log=lambda *_: None)
+    assert os.listdir(inputs) == ["cdchits.csv"] and len(events(layout, "train")) == 9
+    print("guards: settings mismatch, missing data and silent overwrite are refused; input CSVs survive --overwrite")
 
 
 def test_loaders(tmp):

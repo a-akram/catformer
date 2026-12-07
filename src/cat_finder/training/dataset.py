@@ -180,10 +180,13 @@ def prepare(dataset_cfg, workers=1, overwrite=False, log=print):
         raise FileNotFoundError(f"No .csv files found in '{input_dir}'")
     paths = [os.path.join(input_dir, f) for f in csvs]
 
-    if os.path.exists(data_dir) and os.listdir(data_dir):
+    # data_dir may hold other things too (e.g. the CSVs in data_dir/input_data/);
+    # only this stage's own outputs count, and only they are ever removed
+    existing = [e for e in (MANIFEST, *SPLITS) if os.path.exists(os.path.join(data_dir, e))]
+    if existing:
         if not overwrite:
-            raise FileExistsError(f"'{data_dir}' is not empty; pass --overwrite to replace it")
-        for entry in (MANIFEST, *SPLITS):
+            raise FileExistsError(f"'{data_dir}' already holds prepared data {existing}; pass --overwrite to replace it")
+        for entry in existing:
             target = os.path.join(data_dir, entry)
             if os.path.isdir(target):
                 shutil.rmtree(target)

@@ -14,6 +14,49 @@ source packages_install.sh
 pip install -e . --no-deps
 ```
 
+## Generating data with basf2
+
+`generation/generate_data.py` simulates one job of events with basf2 (particle
+gun → Geant4 → CDC digitisation) and writes them as one CSV in the
+`paper_dataset/cdchits.csv` format, ready for `prepare_data.py`. The gun follows
+the paper (Sec. 4): muons from the origin, displaced along their direction,
+displaced and angled, and opposite-charge pairs from a common vertex. All
+settings are in `config/generation.yaml`.
+
+```bash
+source /cvmfs/belle.cern.ch/tools/b2setup release-09-00-20
+basf2 generation/generate_data.py -- --job 42          # or: python3 generation/generate_data.py --job 42
+```
+
+- One job writes `dataset/input_data/cdchits_job000042.csv` with
+  `events_per_job` events (`evt_id` = basf2 event number, 1..N) and a `.json`
+  beside it with the job's settings and counts. Event 512 of job 42 is
+  `source = cdchits_job000042.csv, evt_id = 512` after preparation.
+- The job number seeds everything, so a failed job is rerun with the same
+  number and reproduces its file exactly. The CSV appears under its final name
+  only once all events are written (`.part` until then).
+- Local test run, 10 jobs of 1,000 events in parallel:
+  `seq 1 10 | xargs -P 10 -I{} basf2 generation/generate_data.py -- --job {} --events 1000`
+- Beam background is added only with `--background`
+  (`basf2 generation/generate_data.py -- --job 42 --background`), from the files
+  matching `simulation.background_files` (default `${BELLE2_BACKGROUND_DIR}/*.root`).
+  They exist on KEKCC, not locally; without the flag only CDC noise hits are background.
+- Cluster (KEKCC, LSF): `generation/generate_lsf.sh` runs one job per array index,
+  with background. From the repository root:
+
+  ```bash
+  mkdir -p dataset/logs                                 # LSF does not create the log directory
+  bsub < generation/generate_lsf.sh                     # jobs 1-100
+  bsub -J "gen[101-200]" < generation/generate_lsf.sh   # more jobs
+  bsub -J "gen[5,17]" < generation/generate_lsf.sh      # rerun failed jobs (they left a .part)
+  ```
+- Check a production against the example data (pandas + matplotlib, e.g. basf2's python3):
+  `python3 generation/analyze_data.py dataset/input_data/ --reference paper_dataset/cdchits.csv --output_dir plots/`
+
+To train on the generated data, set `dataset.input_dir: ./dataset/input_data/`
+and `dataset.data_dir: ./dataset/` in `config/config.yaml`; `prepare_data.py`
+then writes `train/`, `val/`, `test/` and `manifest.json` next to `input_data/`.
+
 ## Data, training and evaluation
 
 The workflow has three stages that only share files on disk and

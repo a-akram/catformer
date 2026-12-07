@@ -19,8 +19,8 @@ The rule for the comparison: only the backbone changes. The prepared data, the `
 
 ## Open items
 
-1. **Data production for ~1M events.** Needs a basf2 job (generator → `add_simulation` → writer) that writes CSVs in the `paper_dataset/cdchits.csv` format, one file per job (~1000 events). The repo has no CSV writer yet. Starting points: `DisplacedParticleGun.py` and `../cdc_william.zip` (`cdc_hit_generation.py`: EvtGen muons/BBbar, CDC-only simulation, optional background overlay; writes ROOT, not CSV). Check the output against `cdchits.csv`: same columns, wire-midpoint geometry.
-2. **Truth definitions**, to confirm with the original data author: signal = charged + primary + ≥ 7 hits; hit-to-MC matching (paper: "first hit in time"); second hits on a wire dropped.
+1. **Data production for ~1M events.** `generation/generate_data.py` (basf2 release-09-00-20) writes one CSV per job in the `cdchits.csv` format; tested locally (see README). `--background` adds beam background from `simulation.background_files` (KEKCC only; no BG files locally); `generation/generate_lsf.sh` submits LSF job arrays with it. Still open: a first KEKCC run (background path, queue, run time per job untested), and the sample weights in `config/generation.yaml` (an assumption; the paper lists categories, not a mix).
+2. **Truth definitions**, to confirm with the original data author. Implemented in `generation/cdc_csv_writer.py`: signal = primary + charged + ≥ 7 hits; each hit belongs to the particle of the first simulated hit in time (the CDC digitiser's relation); negative-weight relations (unsaved secondaries) count for their ancestor; one hit per wire.
 3. **Production output format:** CSV (what the pipeline reads), possibly plus a minimal DataStore RootOutput as insurance.
 4. **Disk at 1M events:** CSV at ~97 B/row and ~621 hits/event is ~60 GB; the prepared data (7 features + 9 truth as float32) roughly another 40 GB. Training reads it from disk chunk by chunk; loading speed with data larger than the page cache is unmeasured.
 5. **Benchmark harness**, HEPT vs GravNet and then EggNet: parameter count, latency, throughput, and tracking efficiency/purity on the same prepared test set. Only GPU-step throughput is measured so far.
@@ -53,6 +53,12 @@ WANDB_MODE=offline python3 training/train_cat.py --config config/config.yaml --r
 python3 training/eval_cat.py --trainings_dir results/pretraining/
 
 # README.md is the user-facing how-to for these three stages.
+
+# 0. Data generation (basf2 environment, not the catfinder env): one job -> one CSV
+source /cvmfs/belle.cern.ch/tools/b2setup release-09-00-20
+basf2 generation/generate_data.py -- --job 42           # settings: config/generation.yaml; --background on KEKCC
+bsub < generation/generate_lsf.sh                       # KEKCC job array (mkdir -p dataset/logs first)
+python3 generation/analyze_data.py dataset/input_data/ --reference paper_dataset/cdchits.csv --output_dir plots/
 
 # Tests: plain scripts, no pytest; each is run on its own
 python3 test_backbones.py            # forward/backward smoke test of all three backbones on synthetic hits
@@ -143,10 +149,11 @@ The `hept_patch` and `eggn_patch` symlinks point to sibling directories outside 
 
 - **Prepared data is tied to the config.** Changing anything in the `dataset` section (features, truth, scaling, clipping, filters, split, seed, `events_per_file`) needs `prepare_data.py --overwrite`; training and evaluation refuse mismatched data. Training saves the manifest as `data_manifest.json` in the run dir, and evaluation refuses a `data_dir` prepared again since, because its test events could then overlap the run's training events.
 - **Default data is a smoke test only.** `paper_dataset/cdchits.csv` has 12 events, split 9/1/2. Validation loss rises after about 40 epochs while training loss keeps falling, as expected from 9 training events. Loss curves and evaluation numbers from it say the pipeline runs, nothing about which backbone is better.
+- **basf2 scripts** (`generation/`) run in the basf2 environment, not in `catfinder` (which lacks basf2 and matplotlib); nothing in `src/` imports basf2. The `basf2` launcher defines no `__file__` (hence `sys.argv[0]` in `generate_data.py`), and script arguments go after `--`. `add_simulation(components=...)` only selects which detectors are digitised; geometry and material are always the full detector. CDC wire midpoints are `(wireForwardPosition + wireBackwardPosition) / 2` of the nominal geometry, so `cdchit_middle_z` is 12–43 cm, not 0.
 - **HEPT `block_size` vs. event size.** The vendored padding assumes every event has at least `block_size` hits; a smaller event would be padded with hits from another event in the batch. `HEPTBackbone.forward` raises a `ValueError` in that case, so the vendored code stays untouched. The example events have 454–865 hits against `block_size: 100`. `num_regions` and `block_size` are still the upstream TrackML-tuned defaults, not tuned for CDC hit densities.
 - **`DataParallel` on more than one GPU** splits the concatenated hit tensor by row, which cuts events across devices. This is upstream behaviour and harmless on a single GPU.
 - **`--pretrained`** is a boolean: the bare flag or `1`/`true` enables it, `0`/`false` disables it. It needs `--pretrained_model <path to best_model.pt>`; the optimiser and learning rate start fresh.
 - Config keys `dataset.stereo`, `model.n_objects`, `train.early_stopping` and `train.optimiser` are not read by any code. They are kept on purpose because they may be needed later; do not remove them.
 - **EggNet needs `layer_norm: true`** (the default). Without normalisation in its MLPs the node features become identical for every hit after the first message-passing iteration, and the loss sits at attraction 0 and charge ln 2. `embedding_norm: true` (L2-normalising the backbone output) slows convergence here; it is an upstream choice made for a contrastive loss and is worth revisiting when tuning.
 - **Pinned stack.** The code runs on torch 2.2.2 / PyG 2.4 / numpy 1.26. Newer versions break it in known places: `ReduceLROnPlateau(verbose=True)` in `train_cat.py` (argument removed), `torch.load` in `utils.load_model` (default `weights_only=True` from torch 2.6; the data chunks already load with `weights_only=True`), and PyG >= 2.7 `GravNetConv` needs pyg-lib >= 0.6, which has wheels for only some torch versions.
-- `DisplacedParticleGun.py` (untracked) is a basf2 particle-gun module kept on purpose: the plan is to repurpose it to generate more data in the format of `paper_dataset/cdchits.csv`. It does not run as it stands, because it needs basf2 and imports `cat_finder.generation`, which is not in this repo. Leave it alone unless asked.
+- `DisplacedParticleGun.py` (untracked, root) is the original gun the generation was built from; `generation/particle_gun.py` supersedes it. Not deleted, as the user asked that nothing be removed; delete it once no longer wanted.
