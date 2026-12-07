@@ -1,20 +1,45 @@
-# Editor configuration #
-# #################### #
-.idea
-.vscode
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
 
-# Python byte code #
-# ################ #
+# Python: byte code, caches, packaging, environments
+__pycache__/
 *.py[cod]
+.mypy_cache/
+.pytest_cache/
+.ipynb_checkpoints/
+*.egg-info/
+build/
+dist/
+venv/
+.venv/
 
-# Installed package
-*/cat_finder.egg-info/*
+# Secrets and local tool settings
+.env
+.claude/settings.local.json
 
+# Data: generated, prepared or downloaded; never in the repo
+dataset/
+paper_dataset/prepared/
+*.csv
+*.csv.part
+*.npz
+*.npy
 *.pt
-results/*
-venv/*
+*.root
+# ...except the small example data and the test reference, which the tests need
+!paper_dataset/cdchits.csv
+!test_data/cdcdataset_reference.npz
+
+# Outputs of training, evaluation, analysis and cluster jobs
+results/
+wandb/
+plots/
+logs/
+*.log
+
+# Symlinks to the original patch sets outside the repo
 hept_patch
 eggn_patch
-paper_dataset/prepared/
-wandb/
-dataset/
