@@ -7,8 +7,9 @@ displacement, charge balance, TDC/ADC. With --reference, each quantity is shown
 next to the reference sample and the plots overlay both (normalised).
 
 Writes distributions.png (1D distributions), hits_vs_pt.png (hits per track
-against transverse momentum, to spot low-pt tracks curling in the CDC) and
-summary.csv.
+against transverse momentum, to spot low-pt tracks curling in the CDC),
+event_display.png (a few random events in the x-y plane, one colour per track,
+background in grey) and summary.csv.
 
 Needs pandas and matplotlib (the basf2 environment has both):
 
@@ -28,6 +29,8 @@ def parse_args(argv=None):
     ap.add_argument("--reference", default=None, help="CSV(s) to compare with, e.g. paper_dataset/cdchits.csv")
     ap.add_argument("--output_dir", default=None, help="write plots (PNG) and the summary table (CSV) here")
     ap.add_argument("--max_files", type=int, default=None, help="read at most this many files")
+    ap.add_argument("--display_events", type=int, default=6, help="events per sample in event_display.png (0: none)")
+    ap.add_argument("--seed", type=int, default=0, help="seed for picking the displayed events")
     return ap.parse_args(argv)
 
 
@@ -121,7 +124,7 @@ PLOTS = [  # (table, column, label, bins)
 ]
 
 
-def plot(samples, output_dir):
+def plot(samples, output_dir, display_events=0, seed=0):
     import matplotlib
 
     matplotlib.use("Agg")
@@ -143,6 +146,8 @@ def plot(samples, output_dir):
     plt.close(fig)
     print(f"Plots: {path}")
     plot_hits_vs_pt(samples, output_dir, plt)
+    if display_events > 0:
+        plot_events(samples, output_dir, plt, display_events, seed)
 
 
 # pt below which a track from the origin curls inside the CDC: diameter 2 r = outer radius,
@@ -196,8 +201,57 @@ def main(args):
     if args.output_dir:
         os.makedirs(args.output_dir, exist_ok=True)
         table.to_csv(os.path.join(args.output_dir, "summary.csv"))
-        plot(samples, args.output_dir)
+        plot(samples, args.output_dir, args.display_events, args.seed)
 
+
+
+def plot_events(samples, output_dir, plt, n_events, seed):
+    """Event displays in the x-y plane: n random events per sample, one row per sample.
+
+    Hits are drawn at the wire midpoints (cdchit_middle_x/y). For stereo layers the
+    hit lies elsewhere along the wire, so their tracks look slightly smeared.
+    Each signal track has its own colour and a cross at its production vertex;
+    background hits are grey. Circles mark the innermost and outermost hit radius.
+    """
+    rng = np.random.default_rng(seed)
+    radius = np.hypot(*(pd.concat([d["hits"] for d in samples.values()])[c] for c in ("cdchit_middle_x", "cdchit_middle_y")))
+    r_min, r_max = radius.min(), radius.max()
+    colours = plt.get_cmap("tab20").colors
+
+    fig, axes = plt.subplots(len(samples), n_events, figsize=(4 * n_events, 4.3 * len(samples)), squeeze=False)
+    for row, (name, data) in zip(axes, samples.items()):
+        events = data["events"]
+        chosen = events.iloc[rng.choice(len(events), size=min(n_events, len(events)), replace=False)]
+        chosen = chosen.sort_values("tracks")
+        hits = data["hits"].set_index(["source", "evt_id"])
+        for ax, ((source, evt_id), info) in zip(row, chosen.iterrows()):
+            event = hits.loc[(source, evt_id)]
+            background = event[event.objidx == 0]
+            ax.scatter(background.cdchit_middle_x, background.cdchit_middle_y, s=2, c="lightgrey", label="background")
+            for k, (obj, track) in enumerate(event[event.objidx > 0].groupby("objidx")):
+                colour = colours[k % len(colours)]
+                ax.scatter(track.cdchit_middle_x, track.cdchit_middle_y, s=4, color=colour)
+                ax.plot(track.cdchit_mc_productionvertex_x.iloc[0], track.cdchit_mc_productionvertex_y.iloc[0],
+                        "x", color=colour, markersize=7, markeredgewidth=2)
+            for r in (r_min, r_max):
+                ax.add_patch(plt.Circle((0, 0), r, fill=False, color="black", linewidth=0.5, linestyle=":"))
+            ax.plot(0, 0, "+", color="black", markersize=8)
+            ax.set_xlim(-1.05 * r_max, 1.05 * r_max)
+            ax.set_ylim(-1.05 * r_max, 1.05 * r_max)
+            ax.set_aspect("equal")
+            ax.set_title(f"{name}: {source} evt {evt_id}\n"
+                         f"{int(info.tracks)} tracks, {int(info.hits)} hits ({int(info.background_hits)} background)",
+                         fontsize=8)
+            ax.set_xlabel("x [cm]", fontsize=8)
+            ax.set_ylabel("y [cm]", fontsize=8)
+            ax.tick_params(labelsize=7)
+        for ax in row[len(chosen):]:
+            ax.axis("off")
+    fig.tight_layout()
+    path = os.path.join(output_dir, "event_display.png")
+    fig.savefig(path, dpi=100)
+    plt.close(fig)
+    print(f"Plots: {path}")
 
 if __name__ == "__main__":
     main(parse_args())

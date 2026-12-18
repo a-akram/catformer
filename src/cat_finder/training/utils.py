@@ -83,6 +83,9 @@ def get_config(args):
     if args.logging is not None:
         config["output"]["logging"] = args.logging
 
+    # backbone
+    if args.backbone is not None:
+        config["model"]["backbone"] = args.backbone
     # number of epochs
     if args.epochs is not None:
         config["train"]["epochs"] = int(args.epochs)

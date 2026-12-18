@@ -19,6 +19,11 @@ def training_parser():
         type=str,
         help="prepared data to train on (overrides dataset.data_dir)",
     )
+    ap.add_argument(
+        "--backbone",
+        default=None,
+        help="feature extractor: gravnet, hept or eggnet (overrides model.backbone)",
+    )
     ap.add_argument("--batch", default=None, type=int, help="batch size")
     ap.add_argument(
         "--early_stopping", default=None, type=int, help="if early stopping"

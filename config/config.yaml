@@ -2,8 +2,8 @@ dataset:
   # Read by training/prepare_data.py, which bakes everything in this section into
   # the prepared events. After changing it, rerun prepare_data.py --overwrite;
   # training and evaluation refuse data prepared with different settings.
-  input_dir: ./paper_dataset/          # hit CSVs (data source)
-  data_dir: ./paper_dataset/prepared/  # prepared events: manifest.json, train/, val/, test/
+  input_dir: ./dataset/input_data/     # hit CSVs (data source); the example data: ./paper_dataset/
+  data_dir: ./dataset/                 # prepared events: manifest.json, train/, val/, test/
   seed: 4                              # seed of the train/val/test split
   input_features: [
             'cdchit_middle_x',
