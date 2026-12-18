@@ -6,6 +6,10 @@ tracks per event, signal fraction, hits per track, momentum, angles, vertex
 displacement, charge balance, TDC/ADC. With --reference, each quantity is shown
 next to the reference sample and the plots overlay both (normalised).
 
+Writes distributions.png (1D distributions), hits_vs_pt.png (hits per track
+against transverse momentum, to spot low-pt tracks curling in the CDC) and
+summary.csv.
+
 Needs pandas and matplotlib (the basf2 environment has both):
 
     python3 generation/analyze_data.py dataset/input_data/ --reference paper_dataset/cdchits.csv --output_dir plots/
@@ -87,6 +91,7 @@ def summary(hits, events, tracks):
             "tracks / event": q(events.tracks),
             "events without a track": int((events.tracks == 0).sum()),
             "hits / track": q(tracks.hits),
+            "tracks with > 100 hits": f"{(tracks.hits > 100).mean():.3f}",
             "p / GeV": q(tracks.p),
             "pt / GeV": q(tracks.pt),
             "theta / deg": q(tracks.theta_deg),
@@ -135,6 +140,43 @@ def plot(samples, output_dir):
     fig.tight_layout()
     path = os.path.join(output_dir, "distributions.png")
     fig.savefig(path, dpi=100)
+    plt.close(fig)
+    print(f"Plots: {path}")
+    plot_hits_vs_pt(samples, output_dir, plt)
+
+
+# pt below which a track from the origin curls inside the CDC: diameter 2 r = outer radius,
+# r [m] = pt [GeV] / (0.3 B [T]) with B = 1.5 T and an outer wire radius of 1.13 m
+PT_CURL = 0.3 * 1.5 * 1.13 / 2
+
+
+def plot_hits_vs_pt(samples, output_dir, plt):
+    """Hits per signal track against pt: the first sample as a 2D histogram, the others as points."""
+    from matplotlib.colors import LogNorm
+
+    fig, ax = plt.subplots(figsize=(8, 6))
+    pt_bins = np.logspace(-2, np.log10(25), 60)
+    hit_bins = np.logspace(np.log10(5), np.log10(2000), 50)
+    markers = iter(["o", "s", "^"])
+    for i, (name, data) in enumerate(samples.items()):
+        tracks = data["tracks"]
+        if i == 0:
+            *_, image = ax.hist2d(tracks.pt, tracks.hits, bins=[pt_bins, hit_bins], norm=LogNorm(), cmap="viridis")
+            fig.colorbar(image, ax=ax, label=f"{name} tracks ({len(tracks)})")
+        else:
+            ax.scatter(tracks.pt, tracks.hits, s=14, marker=next(markers), facecolors="none",
+                       edgecolors="tab:orange", label=f"{name} ({len(tracks)})")
+    ax.axvline(PT_CURL, color="grey", linestyle="--", linewidth=1,
+               label=f"pt = {PT_CURL:.2f} GeV: prompt tracks curl inside the CDC below")
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    ax.set_xlabel("pt [GeV]")
+    ax.set_ylabel("hits per signal track")
+    ax.legend(fontsize=8, loc="upper right")
+    fig.tight_layout()
+    path = os.path.join(output_dir, "hits_vs_pt.png")
+    fig.savefig(path, dpi=100)
+    plt.close(fig)
     print(f"Plots: {path}")
 
 
