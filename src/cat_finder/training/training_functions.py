@@ -7,7 +7,6 @@ def evaluate(
     device,
     net,
     valloader,
-    wandb,
     coord_dim=2,
 ):
     net.eval().to(device)
@@ -46,22 +45,16 @@ def evaluate(
             )
             batch_number += 1
     return_loss = val_total_loss / batch_number
+    return return_loss, loss_list.cpu().numpy() / batch_number
 
-    log_loss = loss_list.cpu().numpy() / batch_number
-    wandb.log(
-        {
-            "validation full loss": log_loss[0],
-            "validation repulsion loss": log_loss[1],
-            "validation attraction loss": log_loss[2],
-            "validation beta loss": log_loss[3],
-            "validation suppress noise loss": log_loss[4],
-            "validation momentum loss": log_loss[5],
-            "validation vertex loss": log_loss[6],
-            "validation charge loss": log_loss[7],
-        }
-    )
 
-    return return_loss
+# names of the entries of the per-epoch loss vector, in order (W&B metric names)
+LOSS_NAMES = ["full", "repulsion", "attraction", "beta", "suppress noise", "momentum", "vertex", "charge"]
+
+
+def loss_metrics(prefix, losses_per_batch):
+    """W&B metrics '<prefix>/<name> loss' for one epoch's mean losses."""
+    return {f"{prefix}/{name} loss": float(v) for name, v in zip(LOSS_NAMES, losses_per_batch)}
 
 
 def train(
@@ -127,35 +120,26 @@ def train(
             loss.backward()
             optimizer.step()
 
-        log_loss = loss_list.cpu().numpy() / nbtach
-        wandb.log(
-            {
-                "full loss": log_loss[0],
-                "repulsion loss": log_loss[1],
-                "attraction loss": log_loss[2],
-                "beta loss": log_loss[3],
-                "suppress noise loss": log_loss[4],
-                "momentum loss": log_loss[5],
-                "vertex loss": log_loss[6],
-                "charge loss": log_loss[7],
-            }
-        )
+        train_losses = loss_list.cpu().numpy() / nbtach
 
-        valloss = evaluate(
+        valloss, val_losses = evaluate(
             device,
             net,
             valloader,
-            wandb,
             coord_dim=coord_dim,
         )
 
         scheduler.step(valloss)
+        tmplr = scheduler._last_lr[0]
+        # one log call per epoch, so training and validation share the step and the epoch axis
         wandb.log(
             {
-                "Learning Rate": scheduler._last_lr[0],
+                "epoch": t + last_trained_epoch,
+                **loss_metrics("train", train_losses),
+                **loss_metrics("val", val_losses),
+                "learning rate": tmplr,
             }
         )
-        tmplr = scheduler._last_lr[0]
 
         # Early stopping logic
         if valloss < best_val_loss:

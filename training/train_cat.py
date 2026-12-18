@@ -56,7 +56,15 @@ def main(args):
         json.dump(gd.manifest, file, indent=1)
 
     # set up wandb logging for the training
-    wandb.init(project="CAT_Finder", config=config)
+    # (entity: WANDB_ENTITY, else the account's default; WANDB_MODE=offline logs locally)
+    wandb.init(
+        project="CAT_Finder",
+        name=config["output"]["run_name"],
+        tags=[config["model"]["backbone"]],
+        config=config,
+    )
+    wandb.define_metric("epoch")
+    wandb.define_metric("*", step_metric="epoch")  # plot every metric against the epoch
 
     # data parallel
     net = torch.nn.DataParallel(net)
