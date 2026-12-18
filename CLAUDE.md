@@ -4,18 +4,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Training code for the Belle II CDC AI Track (CAT) Finder (arXiv:2411.13596): an object-condensation network that takes CDC hits of one event as a point cloud and predicts, per hit, a condensation score, latent clustering coordinates and track parameters. The `develop` branch extends upstream with swappable backbones (GravNet / HEPT / EggNet) for A/B comparison.
+Training code for the Belle II CDC AI Track (CAT) Finder (arXiv:2411.13596): an object-condensation network that takes CDC hits of one event as a point cloud and predicts, per hit, a condensation score, latent clustering coordinates and track parameters. CatFormer started as a fork of upstream CATFinder (leareuter/catfinder) and is now a standalone project (detached from the GitHub fork network); the `develop` branch adds swappable backbones (GravNet / HEPT / EggNet) for A/B comparison.
 
 ## Purpose of the extension
 
-Upstream CATFinder uses GravNet as the per-hit feature extractor and object condensation (OC) as the loss. This fork tests two other extractors as drop-in replacements for GravNet, with everything else held fixed so the comparison is like for like:
+Upstream CATFinder uses GravNet as the per-hit feature extractor and object condensation (OC) as the loss. This project tests two other extractors as drop-in replacements for GravNet, with everything else held fixed so the comparison is like for like:
 
 - **Task 1 — HEPT** (LSH-based point transformer, arXiv:2402.12535). Wired through training and evaluation; current focus.
 - **Task 2 — EggNet** (iterative k-NN graph network, arXiv:2407.13925). Wired through training and evaluation and learns on the example data; slower to converge than the other two and not yet tuned.
 
-The fork is developed as its own project. A merge request to upstream (leareuter/catfinder) may follow, so keep the code clean and tested, but prefer the better, more robust design over a minimal diff (the upstream `CDCDataset` was replaced for this reason). No edge-classification pipeline goes inside OC. Names used in discussion: CatFinder = GravNet-OC, CatFormer = HEPT-OC, EggNet-OC = EggNet. Order: HEPT vs GravNet first, then EggNet; later, port HEPT to our own tracklab.
+No merge request to upstream will be made: the project is expected to diverge too far for one to be accepted. Upstream compatibility is therefore not a goal; prefer the better, more robust design (the upstream `CDCDataset` was replaced for this reason), and keep the code clean and tested for its own sake. No edge-classification pipeline goes inside OC. Names used in discussion: CatFinder = GravNet-OC, CatFormer = HEPT-OC, EggNet-OC = EggNet. Order: HEPT vs GravNet first, then EggNet; later, port HEPT to our own tracklab.
 
-The rule for the comparison: only the backbone changes. The prepared data, the `CDCNet` input BatchNorm, `dense_cat`, the five output heads, the OC loss, the training loop and the evaluation are the same for every backbone, and GravNet must keep reproducing upstream exactly (`test_gravnet_regression.py` guards this). Put backbone-specific code behind the `BACKBONES` registry rather than branching elsewhere in the pipeline.
+The rule for the comparison: only the backbone changes. The prepared data, the `CDCNet` input BatchNorm, `dense_cat`, the five output heads, the OC loss, the training loop and the evaluation are the same for every backbone, and GravNet must keep reproducing upstream exactly, since it is the published baseline the other backbones are compared against (`test_gravnet_regression.py` guards this). Put backbone-specific code behind the `BACKBONES` registry rather than branching elsewhere in the pipeline.
 
 ## Open items
 
@@ -25,7 +25,7 @@ The rule for the comparison: only the backbone changes. The prepared data, the `
 4. **Disk at 1M events:** CSV at ~97 B/row and ~621 hits/event is ~60 GB; the prepared data (7 features + 9 truth as float32) roughly another 40 GB. Training reads it from disk chunk by chunk; loading speed with data larger than the page cache is unmeasured.
 5. **Benchmark harness**, HEPT vs GravNet and then EggNet: parameter count, latency, throughput, and tracking efficiency/purity on the same prepared test set. Only GPU-step throughput is measured so far.
 6. **Tuning:** HEPT `num_regions` / `block_size` (see Gotchas); EggNet convergence (`embedding_norm`).
-7. **For a possible upstream MR:** the `backbone.` key prefix stops old upstream checkpoints from loading without remapping; keep the HEPT (MIT) and EggNet (Apache-2.0) attributions (a licence requirement either way).
+7. **Licences and upstream checkpoints:** the code stays LGPL-3.0-or-later (inherited from CATFinder; keep `COPYING`, `LICENSE.md` and the paper/DOI credit), and the HEPT (MIT) and EggNet (Apache-2.0) attributions must be kept. The `backbone.` key prefix stops upstream CATFinder checkpoints from loading without remapping the keys, should one ever be needed as a reference.
 
 ## Commands
 
@@ -52,7 +52,8 @@ WANDB_MODE=offline python3 training/train_cat.py --config config/config.yaml --r
 # 3. Evaluate on the test events (writes evaluation_results.csv into the run dir)
 python3 training/eval_cat.py --trainings_dir results/pretraining/
 
-# README.md is the user-facing how-to for these three stages.
+# README.md is the user-facing how-to for these three stages; RUN.md is the runbook
+# (all commands, machine-specific TODOs, KEKCC/LSF). Keep it in step when commands change.
 
 # 0. Data generation (basf2 environment, not the catfinder env): one job -> one CSV
 source /cvmfs/belle.cern.ch/tools/b2setup release-09-00-20
@@ -66,9 +67,9 @@ python3 test_gravnet_regression.py   # refactored GravNet backbone is bit-identi
 python3 test_dataset.py              # data stage + dataset: equivalence with the original CDCDataset, split, guards, loaders, errors
 ```
 
-`train_cat.py` calls `wandb.init` unconditionally; set `WANDB_MODE=offline` (or `wandb login`) or it blocks on an API-key prompt. CLI flags in `training_parser.py` (`--epochs`, `--batch`, `--data_dir`, `--output_dir`, ...) override the YAML via `utils.get_config`. All settings belong in `config/config.yaml`; there is one config, and the backbone is switched by editing `model.backbone` (each run saves its config, so runs stay traceable).
+`train_cat.py` calls `wandb.init` unconditionally; set `WANDB_MODE=offline` (or `wandb login`) or it blocks on an API-key prompt. CLI flags in `training_parser.py` (`--epochs`, `--batch`, `--data_dir`, `--output_dir`, ...) override the YAML via `utils.get_config`. All settings belong in `config/config.yaml`; there is one config, and the backbone is switched by editing `model.backbone` or, for one run, with `--backbone` (each run saves its resolved config, so runs stay traceable; this is how backbones train in parallel from one config).
 
-To switch backbone, set `model.backbone` to `gravnet`, `hept` or `eggnet` in the config; its arguments come from `model.<backbone>_kwargs`. Evaluation picks the backbone up from the run directory's saved `config.yaml`.
+To switch backbone, set `model.backbone` to `gravnet`, `hept` or `eggnet` in the config (or pass `--backbone`); its arguments come from `model.<backbone>_kwargs`. Evaluation picks the backbone up from the run directory's saved `config.yaml`.
 
 Every script (`training/*.py`, `test_*.py`) has the same shape, so it can be imported and reused (notebooks, tests, later packaging) without side effects:
 
@@ -148,7 +149,7 @@ The `hept_patch` and `eggn_patch` symlinks point to sibling directories outside 
 ## Gotchas
 
 - **Prepared data is tied to the config.** Changing anything in the `dataset` section (features, truth, scaling, clipping, filters, split, seed, `events_per_file`) needs `prepare_data.py --overwrite`; training and evaluation refuse mismatched data. Training saves the manifest as `data_manifest.json` in the run dir, and evaluation refuses a `data_dir` prepared again since, because its test events could then overlap the run's training events.
-- **Default data is a smoke test only.** `paper_dataset/cdchits.csv` has 12 events, split 9/1/2. Validation loss rises after about 40 epochs while training loss keeps falling, as expected from 9 training events. Loss curves and evaluation numbers from it say the pipeline runs, nothing about which backbone is better.
+- **The example data is a smoke test only.** The config reads `./dataset/input_data/` (basf2 production); `paper_dataset/cdchits.csv` has 12 events, split 9/1/2. Validation loss rises after about 40 epochs while training loss keeps falling, as expected from 9 training events. Loss curves and evaluation numbers from it say the pipeline runs, nothing about which backbone is better.
 - **basf2 scripts** (`generation/`) run in the basf2 environment, not in `catfinder` (which lacks basf2 and matplotlib); nothing in `src/` imports basf2. The `basf2` launcher defines no `__file__` (hence `sys.argv[0]` in `generate_data.py`), and script arguments go after `--`. `add_simulation(components=...)` only selects which detectors are digitised; geometry and material are always the full detector. CDC wire midpoints are `(wireForwardPosition + wireBackwardPosition) / 2` of the nominal geometry, so `cdchit_middle_z` is 12–43 cm, not 0.
 - **HEPT `block_size` vs. event size.** The vendored padding assumes every event has at least `block_size` hits; a smaller event would be padded with hits from another event in the batch. `HEPTBackbone.forward` raises a `ValueError` in that case, so the vendored code stays untouched. The example events have 454–865 hits against `block_size: 100`. `num_regions` and `block_size` are still the upstream TrackML-tuned defaults, not tuned for CDC hit densities.
 - **`DataParallel` on more than one GPU** splits the concatenated hit tensor by row, which cuts events across devices. This is upstream behaviour and harmless on a single GPU.

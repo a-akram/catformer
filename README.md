@@ -5,7 +5,9 @@
 
 This repository contains the training code used in the paper "End-to-End Multi-Track Reconstruction using Graph Neural Networks at Belle II" (https://arxiv.org/abs/2411.13596). 
 
-This fork extends it with swappable per-hit feature extractors (GravNet, HEPT, EggNet) for a like-for-like comparison, and a staged data pipeline.
+CatFormer started from that code ([leareuter/catfinder](https://github.com/leareuter/catfinder)) and is developed as a separate project. It adds swappable per-hit feature extractors (GravNet, HEPT, EggNet) for a like-for-like comparison, a staged data pipeline, and basf2 data generation.
+
+Step-by-step commands for every stage, and what to change on another machine (e.g. KEKCC): [RUN.md](RUN.md).
 
 ## Installation
 This project requires **Python 3.9** or higher. Set up the environment and install this package in editable mode:
@@ -92,15 +94,25 @@ python3 training/train_cat.py --config config/config.yaml --run hept_v1
 ```
 
 The backbone is `model.backbone` in the config (`gravnet`, `hept` or
-`eggnet`), with its arguments in `model.<backbone>_kwargs`; edit it there
-before each run. Useful flags: `--epochs N`, `--data_dir <prepared dir>`,
-`--output_dir <dir>`. For long runs that should survive logging out:
+`eggnet`), with its arguments in `model.<backbone>_kwargs`. `--backbone`
+overrides it for one run, so several backbones can train from the same config,
+even at the same time (each run saves the config it used). Other useful flags:
+`--epochs N`, `--data_dir <prepared dir>`, `--output_dir <dir>`. For long runs
+that should survive logging out:
 
 ```bash
 nohup python3 training/train_cat.py --config config/config.yaml --run hept_v1 > results/hept_v1.log 2>&1 &
 ```
 
 Use a new `--run` name for each run; an existing run directory is reused.
+
+Two backbones in parallel on one GPU (each run is slower than alone, but both
+finish sooner than one after the other, if they fit in GPU memory):
+
+```bash
+nohup python3 training/train_cat.py --config config/config.yaml --backbone gravnet --run gravnet_v1 > results/gravnet_v1.log 2>&1 &
+nohup python3 training/train_cat.py --config config/config.yaml --backbone hept --run hept_v1 > results/hept_v1.log 2>&1 &
+```
 
 ### 3. Evaluate
 
