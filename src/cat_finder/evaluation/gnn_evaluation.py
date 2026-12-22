@@ -1,7 +1,7 @@
 import json
 import os
 
-from cat_finder.evaluation import inference
+from cat_finder.evaluation import inference, metrics
 import torch
 
 torch.set_num_threads(4)
@@ -16,6 +16,12 @@ import yaml
 from collections import Counter
 
 DEBUG = False
+
+TRACK_COLUMNS = [
+    "event", "matched_obj", "purity", "efficiency", "matched_hit_num", "true_hit_num", "track",
+    *metrics.PARAMETERS, "evt_id", "source_file",
+]
+TRUTH_COLUMNS = ["event", "evt_id", "source_file", "objidx", "hits", *metrics.PARAMETERS]
 
 
 class Evaluation:
@@ -74,20 +80,24 @@ class Evaluation:
     def evaluate_minimal_dataset(
         self,
         test_start=0,
-        test_size=1000,
+        test_size=None,
         batch_size=32,
         radius=0.3,
         hit_radius=0.15,
         threshold=0.3,
         min_hit_num=7,
     ):
-        self.test_size = test_size
-        self.prediction_targets = ["px", "py", "pz", "vx", "vy", "vz", "charge"]
+        """Find tracks in ``test_size`` events from ``test_start`` on (None: all).
 
-        df = pd.DataFrame()
+        Fills ``self.df`` (one row per predicted track) and ``self.truth`` (one
+        row per true track, found or not)."""
+        self.prediction_targets = metrics.PARAMETERS
+        rows, truth_rows = [], []
+        events = self.gd[test_start : None if test_size is None else test_start + test_size]
+        self.n_events = len(events)
 
         test_data = DataLoader(
-            self.gd[test_start : test_start + test_size],
+            events,
             batch_size=batch_size,
             shuffle=False,
             num_workers=0,
@@ -111,6 +121,10 @@ class Evaluation:
                 # loop over batch size
                 for i in range(inf_dict["t_mask"].shape[0]):
                     tevent = test_start + i + batch_size * j
+                    evt_id = int(test_set.evt_id[i])
+                    source_file = self.source_files[int(test_set.file_idx[i])]
+                    for row in self.true_tracks(test_set.y[test_set.batch == i]):
+                        truth_rows.append({"event": tevent, "evt_id": evt_id, "source_file": source_file, **row})
                     truth = inf_dict["truth"][i]
                     bmask = beta_mask[i]
                     prediction = inf_dict["p_prediction"][i]
@@ -145,33 +159,55 @@ class Evaluation:
                             ):
                                 tmp_dict[predicted_feature] = obj[pfidx].numpy()
                             # identify the event and report in CSV units
-                            file_idx = int(test_set.file_idx[i])
-                            tmp_dict["evt_id"] = int(test_set.evt_id[i])
-                            tmp_dict["source_file"] = self.source_files[file_idx]
+                            tmp_dict["evt_id"] = evt_id
+                            tmp_dict["source_file"] = source_file
                             for name, unscale in zip(
                                 self.prediction_targets, self.unscale
                             ):
                                 tmp_dict[name] = unscale(tmp_dict[name])
-                            tmp_df = pd.DataFrame(tmp_dict, index=[0])
-                            df = pd.concat([df, tmp_df], ignore_index=True)
-        self.df = df
+                            rows.append(tmp_dict)
+        self.df = pd.DataFrame(rows, columns=TRACK_COLUMNS)
+        self.truth = pd.DataFrame(truth_rows, columns=TRUTH_COLUMNS)
+
+    def true_tracks(self, y):
+        """Hits and parameters (CSV units) of each true track in one event's truth ``y``."""
+        for objidx in torch.unique(y[:, 1]).tolist():
+            if objidx > 0:  # 0 is background
+                hits = y[y[:, 1] == objidx]
+                values = hits[0, 2:].tolist()
+                row = {"objidx": int(objidx), "hits": len(hits), "charge": values[6]}
+                for name, value, unscale in zip(self.prediction_targets, values, self.unscale):
+                    row[name] = unscale(value)
+                yield row
+
+    def summarise(self, min_purity=metrics.MIN_PURITY, min_efficiency=metrics.MIN_EFFICIENCY):
+        """Match predicted to true tracks (adds the match to both tables) and return the summary."""
+        self.df, self.truth = metrics.match_tracks(
+            self.df, self.truth[TRUTH_COLUMNS], min_purity, min_efficiency
+        )
+        self.summary = metrics.summarise(self.df, self.truth, self.n_events)
+        return self.summary
 
     def save_results(self, outputdir=None, filename="evaluation_results"):
+        """Write <filename>.csv, <filename>_truth.csv and <filename>_summary.csv (after summarise)."""
         if outputdir is None:
             outputdir = self.outputdir
         self.df.to_csv(f"{outputdir}/{filename}.csv")
+        self.truth.to_csv(f"{outputdir}/{filename}_truth.csv", index=False)
+        self.summary.to_csv(f"{outputdir}/{filename}_summary.csv", index_label="metric")
 
 
 def get_hit_purity_and_eff(con_point_coord, inf_dict, radius, i):
     coord = inf_dict["p_ccoords"][i, :, :]
 
     r = torch.sqrt(torch.sum((con_point_coord - coord) ** 2, dim=1))
-    mask = r < radius
+    # t_hit: real hits; events shorter than the longest in the batch are padded
+    mask = (r < radius) & inf_dict["t_hit"][i]
 
     hits = inf_dict["t_objidx"][i].numpy()
     assigned_hits = hits[mask.numpy()]
     assigned_counter = Counter(assigned_hits)
-    hit_counter = Counter(hits)
+    hit_counter = Counter(hits[inf_dict["t_hit"][i].numpy()])
     # what is the most common objid and how often does it occur
     most_common_num, num_occurrences = assigned_counter.most_common(1)[0]
     # calculate purity for this object

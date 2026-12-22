@@ -29,8 +29,10 @@ class InfDicts(object):
         else:
             self.dense_truth = self.truth
             self.dense_pred = self.pred
+            self.truth_mask = torch.ones(self.truth.shape[:2], dtype=torch.bool)
 
         outdict = {}
+        outdict["t_hit"] = self.truth_mask  # real hit (True) or padding
         outdict["t_mask"] = self.dense_truth[:, :, 0]  # is this noise or not
         outdict["t_objidx"] = self.dense_truth[:, :, 1]  # which object is this
         outdict["truth"] = self.dense_truth[:, :, 2:]  # nD momentum

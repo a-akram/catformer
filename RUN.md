@@ -41,6 +41,7 @@ Checks after setup (each takes seconds):
 python3 test_backbones.py
 python3 test_gravnet_regression.py
 python3 test_dataset.py
+python3 test_evaluation.py
 ```
 
 ---
@@ -173,9 +174,11 @@ python3 training/eval_cat.py --trainings_dir results/gravnet_10k/
 python3 training/eval_cat.py --trainings_dir results/hept_10k/
 ```
 
-- Loads the run's `best_model.pt` and saved `config.yaml`, evaluates the test
-  split, writes `results/<run>/evaluation_results.csv` (efficiency, purity, and
-  momentum/vertex per track).
+- Loads the run's `best_model.pt` and saved `config.yaml`, evaluates all
+  test events, prints a summary and writes to `results/<run>/`:
+  `evaluation_results_summary.csv` (compare backbones on this),
+  `evaluation_results.csv` (predicted tracks) and
+  `evaluation_results_truth.csv` (true tracks, found or not).
 - Runs on CPU.
 - Refused if `dataset/` was prepared again after the run was trained.
 

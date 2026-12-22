@@ -49,7 +49,7 @@ python3 training/prepare_data.py --config config/config.yaml [--overwrite]
 # 2. Train (writes results/<run>/best_model.pt, a copy of the config and data_manifest.json)
 WANDB_MODE=offline python3 training/train_cat.py --config config/config.yaml --run pretraining
 
-# 3. Evaluate on the test events (writes evaluation_results.csv into the run dir)
+# 3. Evaluate on the test events (prints a summary, writes evaluation_results*.csv into the run dir)
 python3 training/eval_cat.py --trainings_dir results/pretraining/
 
 # README.md is the user-facing how-to for these three stages; RUN.md is the runbook
@@ -65,6 +65,7 @@ python3 generation/analyze_data.py dataset/input_data/ --reference paper_dataset
 python3 test_backbones.py            # forward/backward smoke test of all three backbones on synthetic hits
 python3 test_gravnet_regression.py   # refactored GravNet backbone is bit-identical to upstream CDCNet
 python3 test_dataset.py              # data stage + dataset: equivalence with the original CDCDataset, split, guards, loaders, errors
+python3 test_evaluation.py           # evaluation: padding, all events, matching, summary
 ```
 
 `train_cat.py` calls `wandb.init` unconditionally; set `WANDB_MODE=offline` (or `wandb login`) or it blocks on an API-key prompt. CLI flags in `training_parser.py` (`--epochs`, `--batch`, `--data_dir`, `--output_dir`, ...) override the YAML via `utils.get_config`. All settings belong in `config/config.yaml`; there is one config, and the backbone is switched by editing `model.backbone` or, for one run, with `--backbone` (each run saves its resolved config, so runs stay traceable; this is how backbones train in parallel from one config).
@@ -101,7 +102,7 @@ Three stages that share nothing but files on disk and the config:
 ```
 prepare_data.py   CSVs (dataset.input_dir) ─► dataset.data_dir/{manifest.json, train/, val/, test/}
 train_cat.py      data_dir/train + val ─► CDCEvents ─► DataLoader ─► CDCNet ─► losses.average_gnn_loss
-eval_cat.py       data_dir/test ─► CDCEvents ─► CDCNet ─► evaluation_results.csv
+eval_cat.py       data_dir/test ─► CDCEvents ─► CDCNet ─► evaluation_results*.csv
 ```
 
 All of it lives in `training/dataset.py`:
@@ -144,7 +145,7 @@ The `hept_patch` and `eggn_patch` symlinks point to sibling directories outside 
 
 ### Evaluation
 
-`evaluation/gnn_evaluation.py` rebuilds the net from the run directory's `config.yaml` via `build_model` and evaluates the `test` split of that config's `data_dir` (or of `--dataset <prepared dir>`), writing `evt_id`, `source_file` and momentum/vertex in CSV units. `inference.InfDicts.get_betamask` picks condensation points (beta above threshold, greedily separated by a latent-space distance), then hits within `hit_radius` of each point are matched to truth for purity and efficiency. It runs on CPU.
+`evaluation/gnn_evaluation.py` rebuilds the net from the run directory's `config.yaml` via `build_model` and evaluates the `test` split of that config's `data_dir` (or of `--dataset <prepared dir>`), writing `evt_id`, `source_file` and momentum/vertex in CSV units. `inference.InfDicts.get_betamask` picks condensation points (beta above threshold, greedily separated by a latent-space distance), then hits within `hit_radius` of each point are matched to truth for purity and efficiency. `evaluation/metrics.py` matches predicted to true tracks (hit purity >= 0.66, hit efficiency > 0.05: our choice, to confirm against the paper) and summarises: track efficiency, fake and clone rate, parameter errors. `InfDicts.t_hit` masks the padding of `to_dense_batch`; anything counting hits must use it. Predicted tracks need more than `min_hit_num` (7) matched hits, so a true track with exactly 7 hits cannot be found. It runs on CPU.
 
 ## Gotchas
 

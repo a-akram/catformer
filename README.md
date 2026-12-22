@@ -67,7 +67,7 @@ The workflow has three stages that only share files on disk and
 ```
 prepare_data.py   CSVs (dataset.input_dir) ─► dataset.data_dir/{manifest.json, train/, val/, test/}
 train_cat.py      train/ + val/ ─► results/<run>/ (best_model.pt, config.yaml, data_manifest.json)
-eval_cat.py       test/ ─► results/<run>/evaluation_results.csv
+eval_cat.py       test/ ─► results/<run>/evaluation_results*.csv
 ```
 
 Training logs to Weights & Biases (project `CAT_Finder`): run `wandb login` once and set
@@ -121,8 +121,17 @@ python3 training/eval_cat.py --trainings_dir results/hept_v1/
 ```
 
 Rebuilds the model from the run's `config.yaml` and `best_model.pt` and
-evaluates the test events, writing `evt_id`, `source_file`, purity,
-efficiency and the predicted momentum, vertex and charge in CSV units.
+evaluates all test events, prints a summary and writes to the run directory
+(in CSV units):
+
+- `evaluation_results_summary.csv`: track efficiency, fake and clone rate, hit
+  purity and efficiency, pt, vertex and charge errors
+- `evaluation_results.csv`: every predicted track with its purity, efficiency,
+  parameters and match status
+- `evaluation_results_truth.csv`: every true track, found or not
+
+A predicted track matches a true one with hit purity >= 0.66 and hit efficiency
+> 0.05 (`--min_purity`, `--min_efficiency`).
 `--dataset <prepared dir>` evaluates the test events of other data prepared
 with the same settings.
 
@@ -130,6 +139,7 @@ with the same settings.
 
 ```bash
 python3 test_dataset.py              # data stage: equivalence with the original CDCDataset, split, guards, loaders
+python3 test_evaluation.py           # evaluation: padding, all events, matching, summary
 python3 test_backbones.py            # all three backbones run forward and backward
 python3 test_gravnet_regression.py   # GravNet output is bit-identical to upstream CDCNet
 ```
