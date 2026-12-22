@@ -55,6 +55,31 @@ basf2 generation/generate_data.py -- --job 42          # or: python3 generation/
 - Check a production against the example data (pandas + matplotlib, e.g. basf2's python3):
   `python3 generation/analyze_data.py dataset/input_data/ --reference paper_dataset/cdchits.csv --output_dir plots/`
 
+### What counts as a track
+
+A particle is a signal track (`is_signal = 1`, `objidx` = 1..N within the event) if it
+
+1. is primary, i.e. fired by the particle gun,
+2. is charged, and
+3. has at least 7 CDC hits (`truth.min_signal_hits`).
+
+All other hits are background (`is_signal = 0`, `objidx = 0`):
+
+- beam background, even where it looks like a track;
+- electronic noise;
+- primary particles with fewer than 7 hits;
+- secondaries, i.e. particles created in the simulation (mostly slow electrons
+  from material or muon decays), however many hits they have. The example data
+  labels them the same way. Without beam background they are under 1% of the
+  particles with 7 or more hits.
+
+Each hit belongs to the particle that reached the wire first. Secondaries too
+faint for basf2 to store count as hits of the particle that made them.
+
+The gun gives about 6 signal tracks per event (0-16), as in the example data.
+For that, the particle counts in `config/generation.yaml` are higher than in
+the paper; raise the upper limits of `n` for busier events.
+
 To train on the generated data, set `dataset.input_dir: ./dataset/input_data/`
 and `dataset.data_dir: ./dataset/` in `config/config.yaml`; `prepare_data.py`
 then writes `train/`, `val/`, `test/` and `manifest.json` next to `input_data/`.
