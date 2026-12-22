@@ -14,7 +14,7 @@ Needs the basf2 environment; run from the repository root:
     basf2 generation/generate_data.py -- --job 42 --background    # with beam background (KEKCC)
 
 Without --background no beam background is added, whatever the config says; with it,
-the files matching simulation.background_files are mixed in (or overlaid). Cluster
+the files matching simulation.background_files are overlaid (or mixed in). Cluster
 job arrays: generation/generate_lsf.sh.
 """
 import glob
@@ -56,7 +56,7 @@ def main(args):
     seed = cfg.get("seed_offset", 0) + args.job
     sim = cfg["simulation"]
 
-    background = None
+    background, pattern = None, None
     if args.background:
         pattern = os.path.expandvars(sim.get("background_files") or "")
         background = sorted(glob.glob(pattern)) if pattern else []
@@ -76,7 +76,7 @@ def main(args):
         main_path,
         components=sim.get("components"),
         bkgfiles=background,
-        bkgOverlay=bool(background) and bool(sim.get("background_overlay", False)),
+        bkgOverlay=bool(background) and bool(sim.get("background_overlay", True)),
     )
     writer = cdc_csv_writer.make_module(path, min_signal_hits=cfg["truth"]["min_signal_hits"])
     main_path.add_module(writer)
@@ -97,6 +97,7 @@ def main(args):
         "samples": gun.samples,
         "background": args.background,
         "background_files": len(background or []),
+        "background_source": pattern if background else None,
         "config": cfg,
     }
     with open(os.path.splitext(path)[0] + ".json", "w") as handle:

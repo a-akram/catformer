@@ -26,7 +26,11 @@ simulation:
   # if it is not set. The example data has ~340 background hits per event, matching the
   # paper's "low simulated background" (~370).
   background_files: ${BELLE2_BACKGROUND_DIR}/*.root
-  background_overlay: false   # false = mix simulated BG (BeamBkgMixer); true = overlay recorded BG
+  # true = overlay (BGOverlayInput/Executor; basf2's default and what BGOverlay files need);
+  # false = mixing (BeamBkgMixer), only for old-style BG files made for mixing.
+  # Overlay stops the job if the files' experiment number differs from `experiment` above
+  # (run-independent MC: 0, 1003 or 1004); set `experiment` to match the files.
+  background_overlay: true
 
 truth:
   min_signal_hits: 7    # paper: a particle is signal with >= 7 matched hits (and primary, charged)

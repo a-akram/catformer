@@ -226,9 +226,11 @@ bsub -J "gen[5,17]" < generation/generate_lsf.sh
   ```
 
   If the variable is empty, replace the glob with the path of the official
-  background files for release-09 (ask the data-production contact). Set
-  `background_overlay: true` if the files are recorded rather than simulated
-  background. A job fails at the start, with a clear message, when no files match.
+  background files for release-09 (ask the data-production contact). Keep
+  `background_overlay: true` for BGOverlay files (the usual kind). A job fails
+  at the start, with a clear message, when no files match, when the files are
+  meant for mixing instead of overlay, or when their experiment number differs
+  from `experiment` in the config (0; run-independent MC also uses 1003 and 1004).
 - **TODO (KEKCC): job settings** in the `#BSUB` header of
   `generation/generate_lsf.sh`:
   - queue `-q l`: check the time per job on a first small array, e.g.
