@@ -36,6 +36,7 @@ truth:
   min_signal_hits: 7    # paper: a particle is signal with >= 7 matched hits (and primary, charged)
 
 gun:
+  vertex_smear: 1.0     # cm; Gaussian shift of each whole event in x, y and z (0 = off)
   particles: [13]       # PDG codes (absolute); the charge is drawn with equal probability
   # Each event draws one sample by weight; a sample lists components. Component kinds:
   #   prompt     from the origin; pt uniform

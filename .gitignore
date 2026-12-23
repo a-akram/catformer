@@ -22,6 +22,7 @@ venv/
 
 # Data: generated, prepared or downloaded; never in the repo
 dataset/
+dataset_*/
 paper_dataset/prepared/
 *.csv
 *.csv.part

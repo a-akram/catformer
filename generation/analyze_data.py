@@ -75,7 +75,7 @@ def tables(hits):
     tracks["phi_deg"] = np.degrees(np.arctan2(tracks.py, tracks.px))
     tracks["vertex_r3d"] = np.sqrt(tracks.vx**2 + tracks.vy**2 + tracks.vz**2)
     tracks["vertex_rxy"] = np.hypot(tracks.vx, tracks.vy)
-    tracks["prompt"] = tracks.vertex_r3d < 1e-6
+    tracks["prompt"] = tracks.vertex_r3d < 5.0  # cm; the gun smears the origin
     return events, tracks
 
 

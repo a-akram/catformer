@@ -23,7 +23,9 @@ gun → Geant4 → CDC digitisation) and writes them as one CSV in the
 `paper_dataset/cdchits.csv` format, ready for `prepare_data.py`. The gun follows
 the paper (Sec. 4): muons from the origin, displaced along their direction,
 displaced and angled, and opposite-charge pairs from a common vertex. All
-settings are in `config/generation.yaml`.
+settings are in `config/generation.yaml`. `gun.vertex_smear` shifts each whole
+event by a random amount (Gaussian, 1 cm per axis), so that no track starts at
+exactly the origin; "prompt" then means a start point within 5 cm of it.
 
 ```bash
 source /cvmfs/belle.cern.ch/tools/b2setup release-09-00-20

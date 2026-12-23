@@ -128,6 +128,10 @@ def draw_event(gun_cfg, rng, max_tries=100):
         sample = choose_sample(gun_cfg["samples"], rng)
         particles = [p for c in sample["components"] for p in draw_component(c, pdgs, rng)]
         if particles:
+            sigma = gun_cfg.get("vertex_smear", 0.0)
+            if sigma > 0:  # one shift per event, so tracks from one point keep a common vertex
+                shift = [rng.normal(sigma) for _ in range(3)]
+                particles = [(pdg, p, tuple(x + s for x, s in zip(v, shift))) for pdg, p, v in particles]
             return sample["name"], particles
     raise RuntimeError("the gun configuration produced no particles in 100 tries")
 
@@ -145,6 +149,9 @@ class RootRandom:
 
     def uniform(self, low, high):
         return self.g.Uniform(low, high)
+
+    def normal(self, sigma):
+        return self.g.Gaus(0.0, sigma)
 
     def poisson(self, mean):
         return int(self.g.Poisson(mean))
